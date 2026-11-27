@@ -1,0 +1,14 @@
+Noise_Lower_Bound_l,Setting,Runs,Feasible_Runs,Feasibility_Rate_Pct,Mean_Injected_Errors,Mean_ARI,Std_ARI,Mean_Inertia,Mean_Silhouette,Mean_Violated_Pairs,Mean_Runtime_s
+Baseline (No Constraints),No Constraints,3,3,100.0,0.0,0.2578,0.0487,452.5537,0.3811,0.0,0.1034
+0.5,Hard Constraints (Noisy),12,6,50.0,27.0,0.1542,0.0894,534.7206,0.2387,0.0,0.0463
+0.5,Soft Constraints (Confidence-Weighted),12,12,100.0,27.0,0.3084,0.1377,498.514,0.3015,23.67,0.2037
+0.6,Hard Constraints (Noisy),12,6,50.0,19.5,0.2614,0.0869,538.1537,0.2461,0.0,0.0256
+0.6,Soft Constraints (Confidence-Weighted),12,12,100.0,19.5,0.3293,0.172,503.067,0.2992,19.75,0.1471
+0.7,Hard Constraints (Noisy),12,6,50.0,15.0,0.297,0.0656,526.0658,0.2642,0.0,0.0281
+0.7,Soft Constraints (Confidence-Weighted),12,12,100.0,15.0,0.4012,0.2079,506.3318,0.304,15.67,0.1782
+0.8,Hard Constraints (Noisy),12,6,50.0,10.75,0.3088,0.0864,525.9094,0.2693,0.0,0.0311
+0.8,Soft Constraints (Confidence-Weighted),12,12,100.0,10.75,0.4576,0.22,511.003,0.3008,12.0,0.2317
+0.9,Hard Constraints (Noisy),12,6,50.0,5.25,0.2313,0.1533,533.8913,0.2516,0.0,0.0324
+0.9,Soft Constraints (Confidence-Weighted),12,12,100.0,5.25,0.5042,0.2418,512.5781,0.304,7.83,0.1979
+1.0,Hard Constraints (Noisy),12,12,100.0,0.0,0.6966,0.2411,550.6412,0.2868,0.0,0.0414
+1.0,Soft Constraints (Confidence-Weighted),12,12,100.0,0.0,0.6052,0.2887,526.9655,0.3022,1.75,0.1932

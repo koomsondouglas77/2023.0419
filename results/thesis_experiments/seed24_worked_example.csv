@@ -1,0 +1,9 @@
+Configuration                                     , Logged_Iteration, Supernode_OFV_Distance, Returned_Full_Space_Inertia, Implied_Contraction_Diff, Returned_ARI
+Default (Assign: sqeuclidean | Stop: euclidean)   ,                1,               822.8443,                    495.5982, -327.2461               ,       0.6767
+Default (Assign: sqeuclidean | Stop: euclidean)   ,                2,               430.3246,                    495.5982, 65.2736                 ,       0.6767
+Default (Assign: sqeuclidean | Stop: euclidean)   ,                3,               417.0804,                    495.5982, 78.5178                 ,       0.6767
+Explicit (Assign: sqeuclidean | Stop: sqeuclidean),                1,               822.8443,                    491.8038, -331.0405               ,       0.5804
+Explicit (Assign: sqeuclidean | Stop: sqeuclidean),                2,               430.3246,                    491.8038, 61.4792                 ,       0.5804
+Explicit (Assign: sqeuclidean | Stop: sqeuclidean),                3,               417.0804,                    491.8038, 74.7234                 ,       0.5804
+Explicit (Assign: sqeuclidean | Stop: sqeuclidean),                4,               415.4834,                    491.8038, 76.3204                 ,       0.5804
+Explicit (Assign: sqeuclidean | Stop: sqeuclidean),                5,               415.2519,                    491.8038, 76.5519                 ,       0.5804
