@@ -1,26 +1,20 @@
 """
 Step 3: Power-Outage Cluster Profiles, Event Grouping & Cross-Cause Feasibility Sweep
 ======================================================================================
-Answers James's case-study questions on `final_event_id_mapped.csv` using the optimal
-`Log1p_All4` + `MinMax [0, 1]` representation (K = 4):
-  1. Cluster Profiles (`step3_cluster_profiles_<scope>.csv`):
-     Compares cluster sizes, median/mean physical metrics (PI MW, Duration, EnergyLoss MWh,
-     Voltage kV), outage Type shares (Single / Common Cause / Cascade), and Main Cause purity
-     across Unconstrained, Soft ML (lambda=1.0, 2.5), Cascade-Star Soft ML, Hybrid, and Hard ML.
-  2. Multi-Row Event Grouping & Split Audit (`step3_event_split_analysis_<scope>.csv`):
-     Quantifies how many multi-row events remain intact vs. split across clusters, broken down
-     by homogeneous-cause events vs. mixed-cause events (`Same event & Different Cause`), plus
-     a detailed breakdown of major multi-asset cascades (e.g., 2014-02#804, m=56).
-  3. Cross-Cause Cannot-Link Feasibility & Quality Sweep (`step3_cross_cause_cl_feasibility_<scope>.csv`):
-     Injects increasing fractions (0%, 1%, 5%, 10%, 25%, 100%) of cross-cause same-event pairs
-     as Hard CL vs. Soft CL alongside same-event ML constraints, reporting feasibility rate,
-     SSE, and constraint satisfaction.
-  4. Row-Level Cluster Assignments (`step3_row_assignments_<scope>.csv`):
-     Exports per-row cluster labels across all compared regimes for downstream plotting.
+Uses inverse-degree normalized clique edge weights w_{ij}^{ML} = 1 / (m_e - 1) and
+cascade-star edge weights w_{r_e j}^{star} = 1.0 across all Soft and Hybrid regimes,
+and unit cross-cause Cannot-Link weights w_{ij}^{CL} = 1.0 in the conflict sweep.
 
-Usage in VS Code / PowerShell:
-  python "my work/DATASET 2/national/step3_power_cluster_grouping.py"                # 2022 prototype
-  python "my work/DATASET 2/national/step3_power_cluster_grouping.py" --scope full   # Full 2008-2022
+Exports:
+  - step3_cluster_profiles_<scope>.csv
+  - step3_event_split_analysis_<scope>.csv
+  - step3_top_events_grouping_<scope>.csv
+  - step3_cross_cause_cl_feasibility_<scope>.csv
+  - step3_row_assignments_<scope>.csv
+
+Usage:
+  python step3_power_cluster_grouping.py                # 2022 prototype
+  python step3_power_cluster_grouping.py --scope full   # Full 2008-2022 dataset
 """
 
 import argparse
@@ -39,7 +33,6 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import davies_bouldin_score, silhouette_score
 from sklearn.preprocessing import MinMaxScaler
 
-# Detect Gurobi 13.0 academic license; fall back to decomposed SciPy HiGHS MILP if unavailable
 HAS_GUROBI = False
 try:
     import gurobipy as gp
@@ -63,7 +56,6 @@ def signed_log1p(vals: np.ndarray) -> np.ndarray:
 
 
 def normalize_outage_type(series: pd.Series) -> pd.Series:
-    """Standardize whitespace/casing variants in Type ('Common', 'Common cause' -> 'Common Cause')."""
     s = series.astype(str).str.strip()
     lower = s.str.lower()
     out = pd.Series("Other", index=series.index)
@@ -161,6 +153,7 @@ def build_pair_tables(df: pd.DataFrame, cols: dict[str, str]) -> tuple[pd.DataFr
             )
             same_cause = causes[a] == causes[b]
             is_hard_core = same_cause and (pd.notna(dt) and dt <= 3600.0)
+            w_clq = 1.0 / (m - 1)
             row_dict = {
                 "i": i,
                 "j": j,
@@ -170,7 +163,8 @@ def build_pair_tables(df: pd.DataFrame, cols: dict[str, str]) -> tuple[pd.DataFr
                 "same_cause": same_cause,
                 "dt_sec": dt,
                 "is_hard_core": is_hard_core,
-                "w_clique": 1.0 / (m - 1),
+                "w_clique": w_clq,
+                "w_star": 1.0 if is_cascade_event else w_clq,
             }
             clique_rows.append(row_dict)
 
@@ -192,7 +186,6 @@ def solve_assignment_milp(
     K: int,
     time_limit_s: float = 30.0,
 ) -> tuple[str, np.ndarray | None]:
-    """Exact MILP assignment step supporting Hard CL, Soft ML, and Soft CL via component decomposition."""
     new_labels = np.argmin(cost_matrix, axis=1)
     active_sml = [(ci, cj, w) for (ci, cj), w in agg_soft_ml.items() if penalty_P * w > 0.0]
     active_scl = [(ci, cj, w) for (ci, cj), w in agg_soft_cl.items() if penalty_P * w > 0.0]
@@ -218,7 +211,6 @@ def solve_assignment_milp(
     for idx, c in enumerate(involved):
         subgraphs.setdefault(uf.find(idx), []).append(c)
 
-    # A subgraph is contested if any Hard CL exists, any Soft ML disagrees in argmin, or any Soft CL collides in argmin
     sml_edges_by_root: dict[int, list[tuple[int, int]]] = {}
     for ci, cj, _ in active_sml:
         sml_edges_by_root.setdefault(uf.find(pos_map[ci]), []).append((ci, cj))
@@ -281,7 +273,6 @@ def solve_assignment_milp(
             new_labels[c] = max(range(K), key=lambda k: z[c, k].X)
         return "OPTIMAL", new_labels
 
-    # SciPy HiGHS MILP fallback
     C = len(constrained_comps)
     E_ml = len(filt_sml)
     E_cl = len(filt_scl)
@@ -367,7 +358,6 @@ def solve_assignment_milp(
 
 
 def canonicalize_labels(node_labels: np.ndarray, eng_vals: np.ndarray, pi_vals: np.ndarray, K: int) -> np.ndarray:
-    """Order cluster IDs 0..K-1 by ascending median EnergyLoss(MWh) (tie-break: median PI MW)."""
     stats = []
     for k in range(K):
         mask = node_labels == k
@@ -525,7 +515,6 @@ def run_pccc_with_labels(
 def build_cluster_profiles(
     df_sub: pd.DataFrame, cols: dict[str, str], label_dict: dict[str, np.ndarray], K: int
 ) -> pd.DataFrame:
-    """Compute operational & cause composition profiles for each cluster k=0..K-1 across regimes."""
     eid_col = cols["eid"]
     cause_series = df_sub[cols["cause"]].astype(str).str.strip()
     type_series = normalize_outage_type(df_sub[cols["type"]])
@@ -577,7 +566,6 @@ def build_cluster_profiles(
 def build_event_split_analysis(
     df_sub: pd.DataFrame, cols: dict[str, str], label_dict: dict[str, np.ndarray], K: int
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Audit which multi-row events stay intact vs. split across clusters (homogeneous vs. mixed-cause)."""
     eid_col = cols["eid"]
     cause_col = cols["cause"]
     type_col = cols["type"]
@@ -629,7 +617,6 @@ def build_event_split_analysis(
                 }
             )
 
-    # Top 10 largest events cluster distribution breakdown
     top_eids = multi_meta.sort_values(["m", "tot_eng_mwh"], ascending=False).head(10).index.tolist()
     top_rows = []
     for eid in top_eids:
@@ -653,9 +640,10 @@ def build_event_split_analysis(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Step 3 Power-Outage Cluster Grouping & Feasibility Sweep")
+    parser = argparse.ArgumentParser(description="Step 3 Power-Outage Cluster Grouping & Feasibility Sweep (Normalized Weights)")
     parser.add_argument("--scope", choices=["2022", "full"], default="2022", help="Run 2022 prototype or full 2008-2022 dataset")
     parser.add_argument("--k", type=int, default=4, help="Number of clusters K")
+    parser.add_argument("--op-lam", type=float, default=5.0, help="Operational multiplier lambda for normalized weights (default: 5.0)")
     args = parser.parse_args()
 
     solver_backend = "Gurobi 13.0" if HAS_GUROBI else "SciPy HiGHS MILP (Decomposed)"
@@ -668,7 +656,6 @@ def main():
     else:
         df_sub = df_map.copy().reset_index(drop=True)
 
-    # Extract Log1p_All4 + MinMax [0, 1] features
     log_col_names = ["pi_mw_log1p", "duration_sec_log1p", "energy_loss_mwh_log1p", "source_voltage_kv_log1p"]
     if all(c in df_sub.columns for c in log_col_names):
         X_raw_log = df_sub[log_col_names].apply(pd.to_numeric, errors="coerce").fillna(0.0).values
@@ -682,7 +669,10 @@ def main():
 
     clique_df, star_df = build_pair_tables(df_sub, cols)
     all_clique_pairs = list(zip(clique_df["i"], clique_df["j"]))
+    w_clique_norm = clique_df["w_clique"].tolist()
+
     star_pairs = list(zip(star_df["i"], star_df["j"]))
+    w_star_norm = star_df["w_star"].tolist()
 
     hard_core_clique = list(zip(clique_df.loc[clique_df["is_hard_core"], "i"], clique_df.loc[clique_df["is_hard_core"], "j"]))
     soft_rem_clique = list(zip(clique_df.loc[~clique_df["is_hard_core"], "i"], clique_df.loc[~clique_df["is_hard_core"], "j"]))
@@ -690,10 +680,9 @@ def main():
 
     print(
         f"Input={in_file.name} | Solver={solver_backend} | Scope={args.scope} | Rows={len(df_sub):,} | "
-        f"Events={df_sub[cols['eid']].nunique():,} | Clique pairs={len(clique_df):,}"
+        f"Events={df_sub[cols['eid']].nunique():,} | Clique pairs={len(clique_df):,} | op_lam={args.op_lam}"
     )
 
-    # 1. Run key regimes and capture canonicalized cluster assignments
     m_base, lbl_base = run_pccc_with_labels(
         X_sc, args.k, clique_df, [], [], [], 0.0, eng_vals, pi_vals
     )
@@ -701,16 +690,19 @@ def main():
     P0 = sse0 / len(X_sc)
 
     m_soft1, lbl_soft1 = run_pccc_with_labels(
-        X_sc, args.k, clique_df, [], all_clique_pairs, [1.0] * len(all_clique_pairs), 1.0 * P0, eng_vals, pi_vals, sse_base=sse0
+        X_sc, args.k, clique_df, [], all_clique_pairs, w_clique_norm, 1.0 * P0, eng_vals, pi_vals, sse_base=sse0
     )
     m_soft25, lbl_soft25 = run_pccc_with_labels(
-        X_sc, args.k, clique_df, [], all_clique_pairs, [1.0] * len(all_clique_pairs), 2.5 * P0, eng_vals, pi_vals, sse_base=sse0
+        X_sc, args.k, clique_df, [], all_clique_pairs, w_clique_norm, 2.5 * P0, eng_vals, pi_vals, sse_base=sse0
     )
-    m_star25, lbl_star25 = run_pccc_with_labels(
-        X_sc, args.k, clique_df, [], star_pairs, [1.0] * len(star_pairs), 2.5 * P0, eng_vals, pi_vals, sse_base=sse0
+    m_soft_op, lbl_soft_op = run_pccc_with_labels(
+        X_sc, args.k, clique_df, [], all_clique_pairs, w_clique_norm, args.op_lam * P0, eng_vals, pi_vals, sse_base=sse0
     )
-    m_hyb25, lbl_hyb25 = run_pccc_with_labels(
-        X_sc, args.k, clique_df, hard_core_clique, soft_rem_clique, soft_w_clique, 2.5 * P0, eng_vals, pi_vals, sse_base=sse0
+    m_star_op, lbl_star_op = run_pccc_with_labels(
+        X_sc, args.k, clique_df, [], star_pairs, w_star_norm, args.op_lam * P0, eng_vals, pi_vals, sse_base=sse0
+    )
+    m_hyb_op, lbl_hyb_op = run_pccc_with_labels(
+        X_sc, args.k, clique_df, hard_core_clique, soft_rem_clique, soft_w_clique, args.op_lam * P0, eng_vals, pi_vals, sse_base=sse0
     )
     m_hard, lbl_hard = run_pccc_with_labels(
         X_sc, args.k, clique_df, all_clique_pairs, [], [], 0.0, eng_vals, pi_vals, sse_base=sse0
@@ -720,24 +712,24 @@ def main():
         "0_Unconstrained": lbl_base,
         "2a_Soft_Clique_lam1.0": lbl_soft1,
         "2a_Soft_Clique_lam2.5": lbl_soft25,
-        "2b_Soft_Star_lam2.5": lbl_star25,
-        "3a_Hybrid_lam2.5": lbl_hyb25,
+        f"2a_Soft_Clique_lam{args.op_lam:.1f}": lbl_soft_op,
+        f"2b_Soft_Star_lam{args.op_lam:.1f}": lbl_star_op,
+        f"3a_Hybrid_lam{args.op_lam:.1f}": lbl_hyb_op,
         "1a_Hard_ML_Clique": lbl_hard,
     }
 
-    # Export Table 1: Cluster operational profiles
     profiles_df = build_cluster_profiles(df_sub, cols, label_dict, args.k)
     prof_path = BASE_DIR / f"step3_cluster_profiles_{args.scope}.csv"
     profiles_df.to_csv(prof_path, index=False)
 
-    # Export Table 2: Multi-row event split audit + largest events inspection
     split_summary_df, top_events_df = build_event_split_analysis(df_sub, cols, label_dict, args.k)
     split_path = BASE_DIR / f"step3_event_split_analysis_{args.scope}.csv"
     top_ev_path = BASE_DIR / f"step3_top_events_grouping_{args.scope}.csv"
     split_summary_df.to_csv(split_path, index=False)
     top_events_df.to_csv(top_ev_path, index=False)
 
-    # Export Table 3: Cross-cause Cannot-Link injection feasibility sweep (Hard vs. Soft)
+    # Cross-cause Cannot-Link injection feasibility sweep:
+    # Normalized ML weights w_{ij}^{ML} = 1/(m_e - 1) vs. unit CL weights w_{ij}^{CL} = 1.0
     mixed_pairs_df = clique_df[~clique_df["same_cause"]].reset_index(drop=True)
     mixed_pairs_all = list(zip(mixed_pairs_df["i"], mixed_pairs_df["j"]))
     rng = np.random.default_rng(42)
@@ -748,7 +740,6 @@ def main():
         n_cl = int(round(frac * len(mixed_pairs_all)))
         sampled_cl = [mixed_pairs_all[idx] for idx in perm_idx[:n_cl]]
 
-        # Hard ML + Hard Cross-Cause CL
         res_h, _ = run_pccc_with_labels(
             X_sc, args.k, clique_df, all_clique_pairs, [], [], 0.0, eng_vals, pi_vals, sse_base=sse0, hard_cl_pairs=sampled_cl
         )
@@ -761,15 +752,14 @@ def main():
             }
         )
 
-        # Soft ML + Soft Cross-Cause CL (lambda = 2.5)
         res_s, _ = run_pccc_with_labels(
             X_sc,
             args.k,
             clique_df,
             [],
             all_clique_pairs,
-            [1.0] * len(all_clique_pairs),
-            2.5 * P0,
+            w_clique_norm,
+            args.op_lam * P0,
             eng_vals,
             pi_vals,
             sse_base=sse0,
@@ -780,7 +770,7 @@ def main():
             {
                 "cl_inject_pct": 100.0 * frac,
                 "n_cross_cause_cl": n_cl,
-                "setting": "Soft_ML_plus_Soft_CauseCL_lam2.5",
+                "setting": f"Soft_ML_plus_Soft_CauseCL_lam{args.op_lam:.1f}",
                 **res_s,
             }
         )
@@ -789,7 +779,6 @@ def main():
     cl_sweep_path = BASE_DIR / f"step3_cross_cause_cl_feasibility_{args.scope}.csv"
     cl_sweep_df.to_csv(cl_sweep_path, index=False)
 
-    # Export Table 4: Row-level assignments
     assign_df = pd.DataFrame(
         {
             "processed_row_idx": np.arange(len(df_sub)),
@@ -798,37 +787,18 @@ def main():
             "Type_clean": normalize_outage_type(df_sub[cols["type"]]).values,
             "Main_Cause": df_sub[cols["cause"]].astype(str).str.strip().values,
             "PI_MW": pi_vals,
+            "DurationSec": pd.to_numeric(df_sub[cols["dur"]], errors="coerce").fillna(0.0).values,
             "EnergyLoss_MWh": eng_vals,
+            "Voltage_kV": pd.to_numeric(df_sub[cols["volt"]], errors="coerce").fillna(0.0).values,
             **{f"cluster_{k_name}": lbl for k_name, lbl in label_dict.items() if lbl is not None},
         }
     )
     assign_path = BASE_DIR / f"step3_row_assignments_{args.scope}.csv"
     assign_df.to_csv(assign_path, index=False)
 
-    print("\n=== SAVED STEP 3 OUTPUT TABLES ===")
+    print("\nSaved Step 3 outputs:")
     for p in [prof_path, split_path, top_ev_path, cl_sweep_path, assign_path]:
         print(f"  - {p.name}")
-
-    print("\n=== CLUSTER PROFILES SUMMARY ===")
-    print(
-        profiles_df[
-            [
-                "regime", "cluster_id", "n_rows", "pct_rows",
-                "median_pi_mw", "median_dur_hr", "median_energy_mwh", "median_voltage_kv",
-                "pct_single", "pct_common_cause", "pct_cascade", "top_cause", "top_cause_pct"
-            ]
-        ].to_string(index=False)
-    )
-
-    print("\n=== MULTI-ROW EVENT INTACT VS. SPLIT AUDIT ===")
-    print(split_summary_df.to_string(index=False))
-
-    print("\n=== CROSS-CAUSE CANNOT-LINK FEASIBILITY SWEEP ===")
-    print(
-        cl_sweep_df[
-            ["cl_inject_pct", "n_cross_cause_cl", "setting", "status", "sse", "delta_sse_pct", "clique_sat_pct", "cl_sat_pct", "sil"]
-        ].to_string(index=False)
-    )
 
 
 if __name__ == "__main__":

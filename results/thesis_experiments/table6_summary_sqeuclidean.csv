@@ -1,5 +1,5 @@
 Dataset     , Constraint_Set, Optimal_Inertia, Paper_PCCC_Min_Inertia, Our_PCCC_Min_Inertia, Our_PCCC_Mean_Inertia, Opt_Gap_Pct, Our_Total_Runtime_s, Paper_PCCC_Runtime_s, Mean_ARI
-Appendicitis, 5%            ,          491.8 ,                 491.8 ,             491.8038,              492.1242, 0.0008     ,              0.7531,                  0.3,   0.4132
-Appendicitis, 10%           ,          544.18,                 544.18,             544.1785,              544.1785, -0.0003    ,              0.1282,                  0.3,   0.6177
-Appendicitis, 15%           ,          612.93,                 612.93,             612.925 ,              612.925 , -0.0008    ,              0.0718,                  0.1,   1.0
-Appendicitis, 20%           ,          612.93,                 612.93,             612.925 ,              612.925 , -0.0008    ,              0.0552,                  0.1,   1.0
+Appendicitis,5%,491.8,491.8,491.8038,492.1242,0.0008,0.7531,0.3,0.4132
+Appendicitis,10%,544.18,544.18,544.1785,544.1785,-0.0003,0.1282,0.3,0.6177
+Appendicitis,15%,612.93,612.93,612.925,612.925,-0.0008,0.0718,0.1,1
+Appendicitis,20%,612.93,612.93,612.925,612.925,-0.0008,0.0552,0.1,1

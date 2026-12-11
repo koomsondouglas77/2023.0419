@@ -1,0 +1,14 @@
+# 1. Stage I: UCI Appendicitis replication & noise sensitivity sweep
+python "my work\DATASET 2\national\stage1_appendicitis_benchmark.py"
+
+# 2. Stage II (Linear Baseline): 2022 prototype & full 2008-2022 dataset
+python "my work\DATASET 2\national\step2_linear_baseline.py" --scope 2022
+python "my work\DATASET 2\national\step2_linear_baseline.py" --scope full
+
+# 3. Stage II (Log1p Normalized-Weight Benchmark): 2022 prototype & full dataset
+python "my work\DATASET 2\national\step2_log1p_benchmark.py" --scope 2022
+python "my work\DATASET 2\national\step2_log1p_benchmark.py" --scope full
+
+# 4. Stage II (Cluster Profiles, Event Split Audit & Cross-Cause CL Sweep, lambda=5.0)
+python "my work\DATASET 2\national\step3_power_cluster_grouping.py" --scope 2022 --op-lam 5.0
+python "my work\DATASET 2\national\step3_power_cluster_grouping.py" --scope full --op-lam 5.0

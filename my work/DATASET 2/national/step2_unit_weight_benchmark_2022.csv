@@ -1,0 +1,8 @@
+scope,regime,lambda,weight_rule,status,sse,delta_sse_pct,clique_sat_pct,star_sat_pct,sil,dbi,time_s
+2022,0_Unconstrained,0.0,unit_1.0,OPTIMAL,102.8548,0.0,89.08,91.6,0.4139,1.0446,9.84
+2022,2a_Soft_ML_Clique,0.5,unit_1.0,OPTIMAL,108.2963,5.29,99.86,99.61,0.3941,1.0837,41.21
+2022,2a_Soft_ML_Clique,1.0,unit_1.0,OPTIMAL,108.7115,5.69,99.94,99.87,0.3924,1.0902,41.27
+2022,2a_Soft_ML_Clique,2.5,unit_1.0,OPTIMAL,109.474,6.44,100.0,100.0,0.39,1.0938,42.61
+2022,2b_Soft_ML_CascadeStar,2.5,unit_1.0,OPTIMAL,109.0144,5.99,99.96,99.93,0.3913,1.0924,23.69
+2022,3a_Hybrid_HardCore_SoftClique,2.5,unit_1.0,OPTIMAL,135.8669,32.1,100.0,100.0,0.2959,1.004,35.38
+2022,1a_Hard_ML_Clique,inf,unit_1.0,OPTIMAL,110.0409,6.99,100.0,100.0,0.3834,1.1225,2.06

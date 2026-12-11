@@ -1,0 +1,10 @@
+file,line,code_snippet
+step2_linear_baseline.py,2,Step 2: Linear Baseline Benchmark for PCCC (No Log Transform) — Normalized Weights
+step2_linear_baseline.py,133,w_clq = 1.0 / (m - 1)
+step2_linear_baseline.py,395,"parser = argparse.ArgumentParser(description=""Step 2 Linear Baseline PCCC Benchmark (Normalized Weights)"")"
+step2_log1p_benchmark.py,2,Step 2: Log-Transformed (signed log1p) Benchmark for PCCC — Normalized Weights
+step2_log1p_benchmark.py,138,w_clq = 1.0 / (m - 1)
+step2_log1p_benchmark.py,463,"parser = argparse.ArgumentParser(description=""Step 2 Log-Transformed PCCC Benchmark (Normalized Weights)"")"
+step3_power_cluster_grouping.py,156,w_clq = 1.0 / (m - 1)
+step3_power_cluster_grouping.py,643,"parser = argparse.ArgumentParser(description=""Step 3 Power-Outage Cluster Grouping & Feasibility Sweep (Normalized Weights)"")"
+step3_power_cluster_grouping.py,646,"parser.add_argument(""--op-lam"", type=float, default=5.0, help=""Operational multiplier lambda for normalized weights (default: 5.0)"")"

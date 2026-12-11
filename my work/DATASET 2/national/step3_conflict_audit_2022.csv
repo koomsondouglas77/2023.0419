@@ -1,0 +1,2 @@
+n_rows,n_unique_events,n_multi_row_events,n_homogeneous_events,n_mixed_cause_events,n_cascade_events,n_clique_pairs,n_star_pairs,n_hybrid_core_ml,n_hybrid_soft_clique,n_hybrid_soft_star,n_cross_cause_conflict_pairs,exact_sml_scl_overlap_when_100pct_cl_injected,weight_scheme
+3174,1651,642,566,76,115,4835,1523,1353,3482,1012,271,271,Path_A_Unit_Weights (w_ij = 1.0)

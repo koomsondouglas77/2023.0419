@@ -1,16 +1,11 @@
 """
-Step 2: Linear Baseline Benchmark for PCCC (No Log Transform)
-=============================================================
+Step 2: Linear Baseline Benchmark for PCCC (No Log Transform) — Normalized Weights
+===================================================================================
 Evaluates Pairwise Constrained Clustering (PCCC) on linear MinMax [0, 1] and Z-Score
-features from `event_id_mapping.csv`, comparing:
-  0. Unconstrained K-Means baseline (SSE_0, P_0 = SSE_0 / n)
-  1a. Pure Hard Must-Links (all same-event pairs)
-  1b. Pure Hard Must-Links + Hard Cause Cannot-Links (infeasibility demonstration)
-  2a. Uniform Soft Must-Links - Complete Clique topology: m*(m-1)/2 pairs per event
-  2b. Soft Must-Links - Cascade Initiator-Star topology: (m-1) root->victim pairs for Cascades
-  3.  Hybrid (Hard Core ML on same-cause dt<=1h + Clique-Weighted Soft ML on mixed/delayed)
+features from `event_id_mapping.csv` with inverse-degree normalized edge weights
+w_{ij}^{clique} = 1 / (m_e - 1) and cascade-star weights w_{r_e j}^{star} = 1.0.
 
-Usage in VS Code / PowerShell:
+Usage:
   python step2_linear_baseline.py                 # Fast prototype on Year = 2022
   python step2_linear_baseline.py --scope full    # Full 2008-2022 dataset
 """
@@ -31,7 +26,6 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import davies_bouldin_score, silhouette_score
 from sklearn.preprocessing import MinMaxScaler, StandardScaler
 
-# Verify Gurobi license compatibility before enabling; otherwise fall back to SciPy HiGHS MILP
 HAS_GUROBI = False
 try:
     import gurobipy as gp
@@ -50,7 +44,6 @@ MAPPING_FILE = BASE_DIR / "event_id_mapping.csv"
 
 
 def resolve_columns(df: pd.DataFrame) -> dict[str, str]:
-    """Map normalized whitespace-collapsed names to exact DataFrame column headers (handles \\r\\n vs \\n)."""
     norm_map = {" ".join(str(c).split()): c for c in df.columns}
     required = {
         "eid": "Unique Event Identifier",
@@ -89,13 +82,6 @@ class UnionFind:
 
 
 def identify_cascade_initiator(grp: pd.DataFrame, cols: dict[str, str]) -> int:
-    """
-    Identify the primary initiating asset row index for a multi-row event using:
-      Tier 1: Explicit 'Starting Event or Isolated Event' label in
-              'Isolated Event, Common Cause, Cascade suspect'
-      Tier 2: Earliest parsed Timestamp among candidate rows
-      Tier 3: Highest interrupted power PI (MW), breaking remaining ties by earliest row order
-    """
     roles = grp[cols["role"]].astype(str).str.strip()
     start_cand = grp[roles == "Starting Event or Isolated Event"]
     if len(start_cand) == 1:
@@ -116,12 +102,6 @@ def identify_cascade_initiator(grp: pd.DataFrame, cols: dict[str, str]) -> int:
 
 
 def build_pair_tables(df: pd.DataFrame, cols: dict[str, str]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """
-    Build two pairwise tables on index 0..len(df)-1:
-      1. clique_pairs_df: All unordered pairs {i, j} within each Unique Event Identifier (m*(m-1)/2)
-      2. star_cascade_pairs_df: Uses (m-1) initiator->victim pairs for Cascade events,
-         and standard clique pairs for Common Cause / Single multi-row events.
-    """
     df = df.copy().reset_index(drop=True)
     df["ts_parsed"] = pd.to_datetime(df[cols["ts"]], dayfirst=True, errors="coerce")
     df["cause_clean"] = df[cols["cause"]].astype(str).str.strip()
@@ -150,6 +130,7 @@ def build_pair_tables(df: pd.DataFrame, cols: dict[str, str]) -> tuple[pd.DataFr
             )
             same_cause = causes[a] == causes[b]
             is_hard_core = same_cause and (pd.notna(dt) and dt <= 3600.0)
+            w_clq = 1.0 / (m - 1)
             row_dict = {
                 "i": i,
                 "j": j,
@@ -159,7 +140,8 @@ def build_pair_tables(df: pd.DataFrame, cols: dict[str, str]) -> tuple[pd.DataFr
                 "same_cause": same_cause,
                 "dt_sec": dt,
                 "is_hard_core": is_hard_core,
-                "w_clique": 1.0 / (m - 1),
+                "w_clique": w_clq,
+                "w_star": 1.0 if is_cascade_event else w_clq,
             }
             clique_rows.append(row_dict)
 
@@ -216,7 +198,6 @@ def solve_assignment_milp(cost_matrix, agg_soft, penalty_P, hard_cl_comps, K, ti
             new_labels[c] = max(range(K), key=lambda k: z[c, k].X)
         return "OPTIMAL", new_labels
 
-    # SciPy HiGHS MILP solver
     C = len(constrained_comps)
     E = len(active_soft)
     comp_to_pos = {c: idx for idx, c in enumerate(constrained_comps)}
@@ -411,7 +392,7 @@ def run_pccc(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Step 2 Linear Baseline PCCC Benchmark")
+    parser = argparse.ArgumentParser(description="Step 2 Linear Baseline PCCC Benchmark (Normalized Weights)")
     parser.add_argument("--scope", choices=["2022", "full"], default="2022", help="Run Year 2022 prototype or full 2008-2022 dataset")
     parser.add_argument("--k", type=int, default=4, help="Number of clusters K")
     args = parser.parse_args()
@@ -441,7 +422,11 @@ def main():
     }
 
     all_clique_pairs = list(zip(clique_df["i"], clique_df["j"]))
+    w_clique_norm = clique_df["w_clique"].tolist()
+
     star_pairs = list(zip(star_df["i"], star_df["j"]))
+    w_star_norm = star_df["w_star"].tolist()
+
     hard_core_pairs = list(zip(clique_df.loc[clique_df["is_hard_core"], "i"], clique_df.loc[clique_df["is_hard_core"], "j"]))
     soft_rem_pairs = list(zip(clique_df.loc[~clique_df["is_hard_core"], "i"], clique_df.loc[~clique_df["is_hard_core"], "j"]))
     soft_rem_w_clique = clique_df.loc[~clique_df["is_hard_core"], "w_clique"].tolist()
@@ -462,10 +447,10 @@ def main():
         rows.append({"scaler": sc_name, "regime": "1b_Hard_ML_plus_CauseCL", "n_constraints": len(all_clique_pairs) + 1, "lambda": np.inf, "P_val": np.inf, **hard_cl})
 
         for lam in lam_grid:
-            sml_clique = run_pccc(X_sc, args.k, clique_df, [], all_clique_pairs, [1.0] * len(all_clique_pairs), lam * P0)
+            sml_clique = run_pccc(X_sc, args.k, clique_df, [], all_clique_pairs, w_clique_norm, lam * P0)
             rows.append({"scaler": sc_name, "regime": "2a_Soft_ML_Clique", "n_constraints": len(all_clique_pairs), "lambda": lam, "P_val": lam * P0, **sml_clique})
 
-            sml_star = run_pccc(X_sc, args.k, clique_df, [], star_pairs, [1.0] * len(star_pairs), lam * P0)
+            sml_star = run_pccc(X_sc, args.k, clique_df, [], star_pairs, w_star_norm, lam * P0)
             rows.append({"scaler": sc_name, "regime": "2b_Soft_ML_CascadeStar", "n_constraints": len(star_pairs), "lambda": lam, "P_val": lam * P0, **sml_star})
 
             hyb = run_pccc(X_sc, args.k, clique_df, hard_core_pairs, soft_rem_pairs, soft_rem_w_clique, lam * P0)

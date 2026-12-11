@@ -1,0 +1,13 @@
+scope,regime,lambda,weight_rule,status,sse,delta_sse_pct,clique_sat_pct,star_sat_pct,sil,dbi,time_s
+full,0_Unconstrained,0.0,unit_1.0,OPTIMAL,946.3703,0.0,88.77,89.35,0.424,0.9906,46.57
+full,2a_Soft_ML_Clique,0.25,unit_1.0,OPTIMAL,984.8743,4.07,97.83,96.02,0.4058,1.0221,342.63
+full,2a_Soft_ML_Clique,0.5,unit_1.0,OPTIMAL,1014.4384,7.19,99.27,98.36,0.393,1.0468,313.17
+full,2a_Soft_ML_Clique,1.0,unit_1.0,OPTIMAL,1036.4836,9.52,99.84,99.64,0.3841,1.0657,488.04
+full,2a_Soft_ML_Clique,2.5,unit_1.0,OPTIMAL,1049.6429,10.91,100.0,100.0,0.3798,1.0743,415.6
+full,2a_Soft_ML_Clique,5.0,unit_1.0,OPTIMAL,1049.6429,10.91,100.0,100.0,0.3798,1.0743,418.14
+full,2a_Soft_ML_Clique,10.0,unit_1.0,OPTIMAL,1049.6429,10.91,100.0,100.0,0.3798,1.0743,405.25
+full,2a_Soft_ML_Clique,25.0,unit_1.0,OPTIMAL,1049.6429,10.91,100.0,100.0,0.3798,1.0743,384.52
+full,2b_Soft_ML_CascadeStar,2.5,unit_1.0,OPTIMAL,1045.9053,10.52,99.95,99.94,0.3807,1.0717,157.45
+full,3a_Hybrid_HardCore_SoftClique,2.5,unit_1.0,OPTIMAL,1049.6429,10.91,100.0,100.0,0.3798,1.0743,161.94
+full,3b_Hybrid_HardCore_SoftStar,2.5,unit_1.0,OPTIMAL,1046.8735,10.62,99.96,99.96,0.3805,1.0723,84.28
+full,1a_Hard_ML_Clique,inf,unit_1.0,OPTIMAL,1049.6429,10.91,100.0,100.0,0.3798,1.0743,39.25

@@ -1,24 +1,11 @@
 """
-Step 2: Log-Transformed (signed log1p) Benchmark for PCCC
-=========================================================
+Step 2: Log-Transformed (signed log1p) Benchmark for PCCC — Normalized Weights
+==============================================================================
 Evaluates Pairwise Constrained Clustering (PCCC) on signed_log1p features from
-`final_event_id_mapped.csv`, directly comparable to `step2_linear_baseline.py`.
+`final_event_id_mapped.csv` with inverse-degree normalized clique edge weights
+w_{ij}^{clique} = 1 / (m_e - 1) and cascade-star weights w_{r_e j}^{star} = 1.0.
 
-Compares two log1p feature representations across MinMax [0, 1] and Z-Score scalers:
-  - Log1p_All4: log1p on PI (MW), DurationSec, EnergyLoss (MWh), and Source Voltage (kV)
-  - Log1p_3Impact_LinVolt: log1p on PI (MW), DurationSec, EnergyLoss (MWh) + linear Voltage (kV)
-
-And evaluates all constraint regimes (Complete Clique vs. Cascade Initiator-Star):
-  0.  Unconstrained K-Means baseline (SSE_0, P_0 = SSE_0 / n)
-  1a. Pure Hard Must-Links - Complete Clique: m*(m-1)/2 pairs per event
-  1b. Pure Hard Must-Links - Cascade Initiator-Star: (m-1) root->victim pairs for Cascades
-  1c. Pure Hard Must-Links + Hard Cause Cannot-Links (infeasibility check)
-  2a. Uniform Soft Must-Links - Complete Clique topology
-  2b. Uniform Soft Must-Links - Cascade Initiator-Star topology
-  3a. Hybrid (Hard Core ML on same-cause dt<=1h + 1/(m-1) Soft ML on remaining Clique pairs)
-  3b. Hybrid (Hard Core ML on same-cause dt<=1h + 1/(m-1) Soft ML on remaining Cascade-Star pairs)
-
-Usage in VS Code / PowerShell:
+Usage:
   python step2_log1p_benchmark.py                 # Fast prototype on Year = 2022
   python step2_log1p_benchmark.py --scope full    # Full 2008-2022 dataset
 """
@@ -39,7 +26,6 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import davies_bouldin_score, silhouette_score
 from sklearn.preprocessing import MinMaxScaler, StandardScaler
 
-# Verify Gurobi license compatibility before enabling; otherwise fall back to SciPy HiGHS MILP
 HAS_GUROBI = False
 try:
     import gurobipy as gp
@@ -59,12 +45,10 @@ RAW_MAPPED_FILE = BASE_DIR / "event_id_mapping.csv"
 
 
 def signed_log1p(vals: np.ndarray) -> np.ndarray:
-    """Apply sign(x) * log(1 + |x|) cleanly across zeros and negative values."""
     return np.sign(vals) * np.log1p(np.abs(vals))
 
 
 def resolve_columns(df: pd.DataFrame) -> dict[str, str]:
-    """Map normalized whitespace-collapsed names to exact DataFrame column headers."""
     norm_map = {" ".join(str(c).split()): c for c in df.columns}
     required = {
         "eid": "Unique Event Identifier",
@@ -103,12 +87,6 @@ class UnionFind:
 
 
 def identify_cascade_initiator(grp: pd.DataFrame, cols: dict[str, str]) -> int:
-    """
-    Identify the primary initiating asset row index for a multi-row event using:
-      Tier 1: Explicit 'Starting Event or Isolated Event' label
-      Tier 2: Earliest parsed Timestamp among candidate rows
-      Tier 3: Highest interrupted power PI (MW), breaking remaining ties by earliest row order
-    """
     roles = grp[cols["role"]].astype(str).str.strip()
     start_cand = grp[roles == "Starting Event or Isolated Event"]
     if len(start_cand) == 1:
@@ -129,12 +107,6 @@ def identify_cascade_initiator(grp: pd.DataFrame, cols: dict[str, str]) -> int:
 
 
 def build_pair_tables(df: pd.DataFrame, cols: dict[str, str]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """
-    Build pairwise constraint tables on 0..len(df)-1:
-      1. clique_pairs_df: All unordered pairs {i, j} within each Unique Event Identifier
-      2. star_cascade_pairs_df: (m-1) initiator->victim pairs for Cascade events,
-         and standard clique pairs for Common Cause / Single multi-row events.
-    """
     df = df.copy().reset_index(drop=True)
     df["ts_parsed"] = pd.to_datetime(df[cols["ts"]], dayfirst=True, errors="coerce")
     df["cause_clean"] = df[cols["cause"]].astype(str).str.strip()
@@ -163,6 +135,7 @@ def build_pair_tables(df: pd.DataFrame, cols: dict[str, str]) -> tuple[pd.DataFr
             )
             same_cause = causes[a] == causes[b]
             is_hard_core = same_cause and (pd.notna(dt) and dt <= 3600.0)
+            w_clq = 1.0 / (m - 1)
             row_dict = {
                 "i": i,
                 "j": j,
@@ -172,7 +145,8 @@ def build_pair_tables(df: pd.DataFrame, cols: dict[str, str]) -> tuple[pd.DataFr
                 "same_cause": same_cause,
                 "dt_sec": dt,
                 "is_hard_core": is_hard_core,
-                "w_clique": 1.0 / (m - 1),
+                "w_clique": w_clq,
+                "w_star": 1.0 if is_cascade_event else w_clq,
             }
             clique_rows.append(row_dict)
 
@@ -186,7 +160,6 @@ def build_pair_tables(df: pd.DataFrame, cols: dict[str, str]) -> tuple[pd.DataFr
 
 
 def solve_assignment_milp(cost_matrix, agg_soft, penalty_P, hard_cl_comps, K, time_limit_s=30.0):
-    """Exact assignment step with connected-component decomposition."""
     new_labels = np.argmin(cost_matrix, axis=1)
     active_soft = [
         (ci, cj, w_sum)
@@ -470,7 +443,6 @@ def run_pccc(
 
 
 def extract_log_features(df_sub: pd.DataFrame, cols: dict[str, str]) -> dict[str, np.ndarray]:
-    """Load precomputed log1p columns from final_event_id_mapped.csv or compute on the fly."""
     log_col_names = ["pi_mw_log1p", "duration_sec_log1p", "energy_loss_mwh_log1p", "source_voltage_kv_log1p"]
     if all(c in df_sub.columns for c in log_col_names):
         X_all4 = df_sub[log_col_names].apply(pd.to_numeric, errors="coerce").fillna(0.0).values
@@ -488,7 +460,7 @@ def extract_log_features(df_sub: pd.DataFrame, cols: dict[str, str]) -> dict[str
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Step 2 Log-Transformed (log1p) PCCC Benchmark")
+    parser = argparse.ArgumentParser(description="Step 2 Log-Transformed PCCC Benchmark (Normalized Weights)")
     parser.add_argument("--scope", choices=["2022", "full"], default="2022", help="Run Year 2022 prototype or full 2008-2022 dataset")
     parser.add_argument("--k", type=int, default=4, help="Number of clusters K")
     parser.add_argument(
@@ -507,11 +479,9 @@ def main():
     if args.scope == "2022":
         df_sub = df_map[df_map[cols["year"]] == 2022].copy().reset_index(drop=True)
         out_csv = BASE_DIR / "step2_log1p_benchmark_2022.csv"
-        lin_csv = BASE_DIR / "step2_linear_baseline_2022.csv"
     else:
         df_sub = df_map.copy().reset_index(drop=True)
         out_csv = BASE_DIR / "step2_log1p_benchmark_full.csv"
-        lin_csv = BASE_DIR / "step2_linear_baseline_full.csv"
 
     clique_df, star_df = build_pair_tables(df_sub, cols)
     print(
@@ -527,11 +497,13 @@ def main():
     else:
         feat_sets = feat_sets_all
 
-    # Compact log1p penalty grid covering Baumann & Hochbaum's lambda ~ 1 region up to saturation
     lam_grid = [0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 25.0]
 
     all_clique_pairs = list(zip(clique_df["i"], clique_df["j"]))
+    w_clique_norm = clique_df["w_clique"].tolist()
+
     star_pairs = list(zip(star_df["i"], star_df["j"]))
+    w_star_norm = star_df["w_star"].tolist()
 
     hard_core_clique = list(zip(clique_df.loc[clique_df["is_hard_core"], "i"], clique_df.loc[clique_df["is_hard_core"], "j"]))
     soft_rem_clique = list(zip(clique_df.loc[~clique_df["is_hard_core"], "i"], clique_df.loc[~clique_df["is_hard_core"], "j"]))
@@ -539,7 +511,7 @@ def main():
 
     hard_core_star = list(zip(star_df.loc[star_df["is_hard_core"], "i"], star_df.loc[star_df["is_hard_core"], "j"]))
     soft_rem_star = list(zip(star_df.loc[~star_df["is_hard_core"], "i"], star_df.loc[~star_df["is_hard_core"], "j"]))
-    soft_w_star = star_df.loc[~star_df["is_hard_core"], "w_clique"].tolist()
+    soft_w_star = star_df.loc[~star_df["is_hard_core"], "w_star"].tolist()
 
     mixed_row = clique_df[~clique_df["same_cause"]].iloc[0]
     hard_cl_conflict = [(int(mixed_row["i"]), int(mixed_row["j"]))]
@@ -578,13 +550,13 @@ def main():
             })
 
             for lam in lam_grid:
-                sml_clique = run_pccc(X_sc, args.k, clique_df, star_df, [], all_clique_pairs, [1.0] * len(all_clique_pairs), lam * P0, sse_base=sse0)
+                sml_clique = run_pccc(X_sc, args.k, clique_df, star_df, [], all_clique_pairs, w_clique_norm, lam * P0, sse_base=sse0)
                 rows.append({
                     "feature_set": fset_name, "scaler": sc_name, "regime": "2a_Soft_ML_Clique",
                     "n_constraints": len(all_clique_pairs), "lambda": lam, "P_val": lam * P0, **sml_clique
                 })
 
-                sml_star = run_pccc(X_sc, args.k, clique_df, star_df, [], star_pairs, [1.0] * len(star_pairs), lam * P0, sse_base=sse0)
+                sml_star = run_pccc(X_sc, args.k, clique_df, star_df, [], star_pairs, w_star_norm, lam * P0, sse_base=sse0)
                 rows.append({
                     "feature_set": fset_name, "scaler": sc_name, "regime": "2b_Soft_ML_CascadeStar",
                     "n_constraints": len(star_pairs), "lambda": lam, "P_val": lam * P0, **sml_star
@@ -604,27 +576,7 @@ def main():
 
     out_df = pd.DataFrame(rows)
     out_df.to_csv(out_csv, index=False)
-    print(f"\nSaved log1p benchmark results to: {out_csv}")
-
-    show_cols = [
-        "feature_set", "scaler", "regime", "n_constraints", "lambda",
-        "status", "sse", "delta_sse_pct", "clique_vio", "clique_sat_pct", "star_sat_pct", "sil", "dbi", "time_s"
-    ]
-    print(out_df[show_cols].to_string(index=False))
-
-    if lin_csv.exists():
-        lin_df = pd.read_csv(lin_csv)
-        print(f"\n=== QUICK COMPARISON: LINEAR ({lin_csv.name}) VS. LOG1P ({out_csv.name}) ===")
-        lin_base = lin_df[lin_df["regime"].isin(["0_Unconstrained_KMeans", "1a_Hard_ML_Only"])][
-            ["scaler", "regime", "sse", "clique_sat_pct", "sil", "dbi"]
-        ]
-        print("Linear Baseline:")
-        print(lin_base.to_string(index=False))
-        log_base = out_df[out_df["regime"].isin(["0_Unconstrained_KMeans", "1a_Hard_ML_Clique", "1b_Hard_ML_CascadeStar"])][
-            ["feature_set", "scaler", "regime", "sse", "delta_sse_pct", "clique_sat_pct", "sil", "dbi"]
-        ]
-        print("\nLog1p Benchmark:")
-        print(log_base.to_string(index=False))
+    print(f"\nSaved normalized-weight log1p benchmark results to: {out_csv}")
 
 
 if __name__ == "__main__":
